@@ -33,7 +33,7 @@ Caller (PSTN or Vapi web widget)
 │        └ fallback                            │
 │    → RESPOND TO WEBHOOK  ◄── caller unblocked│
 │    → write call_logs        (off hot path)   │
-│    → send email if booked   (off hot path)   │
+│    → create Google Calendar (off hot path)   │
 └───────────────┬──────────────────────────────┘
                 ▼
 ┌──────────────────────────────────────────────┐
@@ -116,7 +116,7 @@ from call_logs;
 |---|---|---|
 | Free ngrok URL rotates on restart | Vapi server URL goes stale | Cloudflare Tunnel, or deploy n8n |
 | No cancel / reschedule tool | Agent deflects to the office | Fourth tool + `cancel_booking()` RPC |
-| Slots pre-seeded, not synced | Diverges from the agent's real diary | Google Calendar two-way sync |
+| Slots pre-seeded, not synced | Diverges from the agent's real diary | Google Calendar two-way sync (one-way create done) |
 | Email captured by voice | Transcription errors on addresses | SMS to the number already in the payload |
 | No slot hold during the call | Slot can vanish mid-conversation | Soft reservation with a 3-minute TTL |
 | Single n8n instance on localhost | No redundancy | Any managed host |

@@ -10,7 +10,7 @@ guarantees.
 ```
 Caller → Vapi → tunnel → n8n → Supabase
                           ↓
-                    call_logs + confirmation email
+                    call_logs + Google Calendar event
 ```
 
 Full data flow and the reasoning behind the structure: [docs/architecture.md](docs/architecture.md)
@@ -32,6 +32,8 @@ customers have a bad day are further back:
   sentence that tells the agent what to say next, never a 500.
 - **Every tool call is logged**, success or failure, with arguments, response,
   outcome code and latency.
+- **Bookings land in Google Calendar.** Successful bookings create a calendar
+  event with property name, location, time, and agent details.
 - **The webhook is authenticated.** An ngrok URL is public; without a shared
   secret anyone who finds it can write to your bookings table.
 
@@ -82,10 +84,11 @@ Re-run the test suite against the ngrok URL before dialling in:
 URL=https://YOUR-ID.ngrok-free.app/webhook/vapi-server ./test/curl-tests.sh
 ```
 
-### 5. Email — 30 min
+### 5. Google Calendar — 15 min
 
-SMTP credential in n8n (Gmail app password needs 2FA enabled on the account),
-wired to the Send Email node at the end of the booking branch.
+Create a Google Calendar OAuth2 credential in n8n (Settings → Credentials →
+Google Calendar OAuth2 API). The workflow creates a calendar event on every
+successful booking with property details, time, and location.
 
 ---
 
@@ -149,4 +152,4 @@ the node, say what's wrong. That is the actual job.
     └── curl-tests.sh           14 assertions incl. concurrency
 ```
 
-Stack: Vapi · n8n (self-hosted) · Supabase Postgres · ngrok. All free tier.
+Stack: Vapi · n8n (self-hosted) · Supabase Postgres · Google Calendar · ngrok. All free tier.

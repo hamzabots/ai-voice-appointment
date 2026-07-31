@@ -20,7 +20,10 @@ One workflow, one webhook, a Switch that fans out by tool name. Tested on n8n 1.
 [5  HTTP POST call_logs]       ← logging happens AFTER, off the critical path
         │
 [6  IF: booking succeeded?]
-        └─true → [7 Send Email]
+        ├─true → [7 HTTP POST Google Calendar event]
+        │              │
+        │        [8 Check Booking (NoOp)]
+        └─false → ─────┘
 ```
 
 **Why respond before logging and emailing.** Vapi abandons a tool call that
@@ -354,49 +357,49 @@ string functions. Ask me how I know.
 `Never Error` on this node matters: a logging failure must never take down a
 live call. The caller already got their answer three nodes ago.
 
-## [6] IF — booking succeeded?
+## [6] IF — Is Booking?
 
-Condition (Boolean, is true):
+Checks whether the Respond to Webhook output was a successful booking.
+
+Condition (Expression mode):
 ```
-={{ $json.outcome === 'success' && !!$json.booking && !!$json.booking.caller_email }}
+={{ $('Respond to Webhook').first().json.results[0].result.includes('Booking confirmed') }}
 ```
 
-## [7] Send Email
+References the Respond to Webhook node by name because `$json` at this point
+is the Supabase call_logs insert acknowledgement (empty), not the formatter
+output.
 
-SMTP credential: Gmail with an app password works. (Requires 2FA on the Google
-account; a plain password will fail with 535.)
+## [7] HTTP Request — Create Calendar Event
+
+Uses `n8n-nodes-base.httpRequest` with predefined Google Calendar OAuth2
+credential — **not** the built-in Google Calendar node, which crashes the
+entire workflow at load time if the credential has any issue.
 
 | | |
 |---|---|
-| To | `={{ $json.booking.caller_email }}` |
-| CC | `={{ $json.booking.agent_email }}` |
-| Subject | `={{ 'Viewing confirmed: ' + $json.booking.property_name + ' on ' + $json.booking.slot_date }}` |
+| Method | POST |
+| URL | `https://www.googleapis.com/calendar/v3/calendars/primary/events` |
+| Authentication | Predefined Credential Type → Google Calendar (OAuth2) |
+| Send Body | on, JSON |
+| Options → Response | Never Error → **on** |
 
-Body:
+Body (Expression mode):
 ```
-={{ `Hi ${$json.booking.caller_name},
-
-Your viewing is confirmed.
-
-Property : ${$json.booking.property_name}
-Address  : ${$json.booking.address}
-Date     : ${$json.booking.slot_date}
-Time     : ${$json.booking.slot_time} (${$json.booking.duration_minutes} minutes)
-Agent    : ${$json.booking.agent_name} — ${$json.booking.agent_email}
-
-Reference: ${$json.booking.booking_id}
-
-To reschedule or cancel, reply to this email or call our office.
-
-Premier Properties Bengaluru` }}
+={{ JSON.stringify({
+  summary: "Property Viewing: " + $('Respond to Webhook').first().json.results[0].result.split("Read this back to the caller: ")[1].split(",")[0],
+  location: $('Respond to Webhook').first().json.results[0].result.split("at ")[1].split(",")[0],
+  description: "Booked via Voice AI Agent. " + $('Respond to Webhook').first().json.results[0].result.split("Read this back to the caller: ")[1],
+  start: { dateTime: $('Respond to Webhook').first().json.results[0].result.match(/on (\d{4}-\d{2}-\d{2}) at (\d{2}:\d{2})/)?.[1] + "T" + $('Respond to Webhook').first().json.results[0].result.match(/on (\d{4}-\d{2}-\d{2}) at (\d{2}:\d{2})/)?.[2] + ":00", timeZone: "Asia/Kolkata" },
+  end: { dateTime: $('Respond to Webhook').first().json.results[0].result.match(/on (\d{4}-\d{2}-\d{2}) at (\d{2}:\d{2})/)?.[1] + "T" + (parseInt($('Respond to Webhook').first().json.results[0].result.match(/at (\d{2}):/)?.[1]) + "").padStart(2,"0") + ":30:00", timeZone: "Asia/Kolkata" },
+  reminders: { useDefault: false, overrides: [{ method: "popup", minutes: 60 }] }
+}) }}
 ```
 
-> Emails collected over a phone line are unreliable — "gmail" versus "gmial"
-> versus a transcriber that hears "at" as "@" only sometimes. The agent is
-> instructed to read the address back before using it, the field is optional,
-> and the agent always confirms verbally regardless. In a real deployment this
-> would be an SMS to the number already in `message.call.customer.number`,
-> which needs no transcription at all.
+## [8] NoOp — Check Booking
+
+Both the true and false branches from the IF node converge here. This is a
+no-operation node that simply terminates the workflow cleanly.
 
 ---
 
